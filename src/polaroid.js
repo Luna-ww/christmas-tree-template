@@ -89,6 +89,8 @@ function addCard(name, src, when = '', where = '') {
   frame.appendChild(box);
   card.box = box;
   const img = new Image();
+  // 云端照片是跨域地址，不声明匿名来源的话，浏览器会拒绝把它交给 WebGL 当纹理。
+  if (!/^(data|blob):/.test(src)) img.crossOrigin = 'anonymous';
   img.onload = () => {
     upload(card.tex, img);
     // 照片按原比例完整放进卡片，不裁切。
@@ -193,6 +195,8 @@ const viewer = document.getElementById('viewer'),
   pick = document.getElementById('pick'),
   note = document.getElementById('notice');
 
+// 跨域地址上的 download 属性会被浏览器忽略，所以先把字节取回来换成同源地址。
+let saveUrl = null;
 function showCard(i) {
   viewing = (i + cards.length) % cards.length;
   const card = cards[viewing];
@@ -201,6 +205,14 @@ function showCard(i) {
   viewerName.textContent = card.label;
   viewerSave.href = card.src;
   viewerSave.download = card.name + '.' + card.ext;
+  if (saveUrl) { URL.revokeObjectURL(saveUrl); saveUrl = null; }
+  if (/^(data|blob):/.test(card.src)) return;
+  const mine = viewing;
+  fetch(card.src).then(res => res.blob()).then(blob => {
+    if (viewing !== mine) return;          // 期间已经翻到别的照片了
+    saveUrl = URL.createObjectURL(blob);
+    viewerSave.href = saveUrl;
+  }).catch(() => {});                      // 取不回来就保持原地址，点开看也行
 }
 
 function openViewer(i) {
@@ -231,21 +243,72 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
 });
 
-// 上传的照片只在本次打开期间有效，刷新后会回到内嵌的那几张。
+// 底部提示条：ms 传 0 表示一直显示到下一次 flash。
+function flash(text, ms = 2800) {
+  note.textContent = text;
+  note.hidden = false;
+  clearTimeout(flash.timer);
+  if (ms) flash.timer = setTimeout(() => { note.hidden = true; }, ms);
+}
+
+// 本地挂一张：只在本次打开期间有效，刷新后回到内嵌的那几张。
+function hangLocal(file, name) {
+  const reader = new FileReader();
+  reader.onload = () => addCard(name, reader.result);
+  reader.readAsDataURL(file);
+}
+
 document.getElementById('upload').onclick = () => pick.click();
-pick.onchange = () => {
-  for (const file of pick.files) {
-    if (cards.length >= CARD_LIMIT) {
-      note.textContent = '树上最多挂 ' + CARD_LIMIT + ' 张照片。';
-      note.hidden = false;
-      setTimeout(() => { note.hidden = true; }, 2800);
-      break;
-    }
-    const reader = new FileReader();
-    reader.onload = () => addCard(file.name.replace(/\.[^.]+$/, ''), reader.result);
-    reader.readAsDataURL(file);
-  }
+pick.onchange = async () => {
+  const files = Array.from(pick.files || []);
   pick.value = '';
+  for (const file of files) {
+    if (cards.length >= CARD_LIMIT) { flash('树上最多挂 ' + CARD_LIMIT + ' 张照片。'); break; }
+    const name = file.name.replace(/\.[^.]+$/, '');
+    if (!(window.TreeCloud && TreeCloud.enabled)) { hangLocal(file, name); continue; }
+    flash('正在上传到云端…', 0);
+    try {
+      const { src } = await TreeCloud.publish(file, name);
+      addCard(name, src);
+      flash('已上传，打开这个网址的人都能看到。');
+    } catch (err) {
+      console.warn(err);
+      hangLocal(file, name);
+      flash('云端上传失败，这张只在本次打开时可见。');
+    }
+  }
 };
 
 for (const card of PHOTO_CARDS) addCard(card.name, card.src, card.when, card.where);
+
+// 云端同步：进来先拉一次，之后每 30 秒补一次别人新挂的照片。
+if (window.TreeCloud && TreeCloud.enabled) {
+  const seen = new Set();
+  let warned = false;
+  const stamp = (iso) => {
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  };
+  const pull = async () => {
+    let rows;
+    try {
+      rows = await TreeCloud.list();
+      warned = false;
+    } catch (err) {
+      console.warn(err);
+      if (!warned) { warned = true; flash('云端照片暂时读不出来，稍后会自动重试。', 4000); }
+      return;
+    }
+    for (const row of rows) {
+      if (seen.has(row.path) || cards.length >= CARD_LIMIT) continue;
+      seen.add(row.path);
+      const caption = row.caption || '云端照片';
+      addCard(caption, TreeCloud.publicUrl(row.path), stamp(row.created_at), caption);
+    }
+  };
+  // 等播放器初始化完再拉：player.js 收尾时会把提示条收起来，太早弹的提示会被它盖掉。
+  const wait = () => (window.FirPlayer ? setTimeout(pull, 300) : setTimeout(wait, 100));
+  wait();
+  setInterval(() => { if (!document.hidden) pull(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+}

@@ -233,6 +233,8 @@ python tools/make_demo_page.py
 | `tools/portrait_alpha.py` | 透明底 PNG → 清晰图层（沿用已有抠图） |
 | `tools/photo_cards.py` | 照片目录 → 拍立得数据 |
 | `tools/make_demo_page.py` | 生成 `demo/index.html` 与 `demo/settings.js` |
+| `src/cloud-config.js`、`src/cloud.js` | 可选的云端同步，配置留空即关闭，见第 10 节 |
+| `tools/cloud_schema.sql` | 云端同步的后端结构，在 Supabase SQL Editor 里跑一次 |
 | `demo/` | 完整效果预览，见第 5 节 |
 
 ## 7. 参数表
@@ -291,8 +293,57 @@ python tools/make_demo_page.py
 **手机上卡**
 `fps` 调 24、`maxEdge` 调 1280；再不行把 `snow` 或 `fireworks` 关掉。
 
+**上传的照片别人看不到、刷新就没了**
+默认就是这样：页面是纯静态的，没有服务器。想让所有人看到，见第 10 节接一个云端后端。
+
 **人物太高、挡住树顶**
 形象高度由图片宽高比决定（`PORTRAIT_ASPECT`）。横屏时宽度固定为 340，瘦高的形象会很高；换一张更宽的形象，或把 `settings.js` 里的 `scale` 调小。
+
+---
+
+## 10. 云端同步（可选）：上传的照片所有人可见
+
+默认行为：左下角「上传照片」挂上去的照片**只在本次打开期间有效**，刷新就没了，也不会传给别人——页面是纯静态的，没有任何服务器。
+
+想让「一个人上传、所有人都能看到」，需要给它接一个共享后端。前端已经写好（`src/cloud.js`），你只要建好后端、填 `src/cloud-config.js`，代码不用改。
+
+### 10.1 建后端（Supabase 免费版，约 5 分钟）
+
+1. 用 GitHub 账号登录 [supabase.com](https://supabase.com)，New project，区域选 Singapore 或 Tokyo（离国内近），设一个数据库密码。
+2. 左侧 SQL Editor → New query，把 `tools/cloud_schema.sql` 整段粘进去 → Run。底部应出现两行 `ok = 1`。
+3. Project Settings → API，复制 **Project URL** 和 **anon public** key。
+
+### 10.2 填配置
+
+`src/cloud-config.js`：
+
+```js
+window.CLOUD_CONFIG = {
+  url: 'https://xxxxxxxxxxxx.supabase.co',
+  anonKey: 'eyJhbGci...',
+  tree: '换成 20 位以上随机字符',
+  table: 'photos',
+  bucket: 'tree',
+};
+```
+
+`tree` 是这棵树的暗号：每棵树一个，页面每次请求都会带上，后端只返回暗号对得上的照片。给多个人各做一棵树时共用一个 Supabase 项目即可，每个页面填不同的 `tree`。
+
+`url` / `anonKey` / `tree` 任意一项留空，云端功能整个关闭，页面与默认行为完全一致。
+
+### 10.3 行为与限制
+
+- 打开页面时拉一次云端照片，之后每 30 秒补一次别人新挂的；切回标签页时也会补。
+- 上传的照片先压到长边 1600 px、900 KB 以内再上传，卡片下沿写上传日期和文件名。
+- 树上总数（内置 + 云端）最多 12 张，后端也会拦。
+- 云端读不出来时页面照常显示内置照片，只提示一句「云端照片暂时读不出来」，上传退回本地。
+- 云端没有删除入口，照片只能由你在 Supabase 后台删。
+
+### 10.4 必须知道的三件事
+
+1. **拿到网址的人都能上传**，也能看到这棵树上所有照片。暗号写在页面源码里，挡不住有网址的人。
+2. **照片存在第三方服务器上**，公开可读（路径里带暗号，猜不到）。
+3. **Supabase 免费项目 7 天没人访问会自动暂停**，此时云端照片读不出来（内置照片不受影响），在控制台点一下 Restore 即可恢复。
 
 ---
 
@@ -307,6 +358,7 @@ python tools/make_demo_page.py
 - 播放器与控制重写：自动播放一遍、跳过、片尾动态循环、「重来」「上传照片」两个入口
 - `index.html` 补了两行底片的静态引用（配合第 4 节的打包坑），`settings.js` 补了人物与照片相关开关
 - 新增 `demo/` 完整效果预览与 GitHub Pages 在线预览
+- 新增可选的云端同步：接上 Supabase 后，上传的照片所有人可见（第 10 节）；不配置时行为与之前完全一致
 
 上游作者：Star-coder-77。本仓库仅作模板整理与个人化改版，原作者未附许可文件，如需商用请先与上游作者确认。
 
