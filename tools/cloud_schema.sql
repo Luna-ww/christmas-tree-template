@@ -29,6 +29,14 @@ create table if not exists public.photos (
 );
 alter table public.photos enable row level security;
 
+-- 1b) 显式授权。新建项目默认不再自动把 public 里的新表开放给 API
+--     （创建项目时的「Grant API access to new tables automatically」默认不勾），
+--     不写这几句的话页面会一直 permission denied。
+--     只给 anon「读」和「插入」；改、删、清空一律不给。
+grant usage on schema public to anon;
+grant select, insert on public.photos to anon;
+revoke update, delete, truncate on public.photos from anon;
+
 -- 2) 存储桶：公开可读、单文件上限 1 MB、只收图片
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('tree', 'tree', true, 1048576, array['image/jpeg', 'image/png', 'image/webp'])
