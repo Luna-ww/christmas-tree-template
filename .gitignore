@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# 旧构建产物 / 部署记录
+dist/
+*.qoder.site
+
+# 生成过程中的预览图
+预览*.png
+preview*.png
