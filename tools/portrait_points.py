@@ -4,30 +4,50 @@
 用法：
     python tools/portrait_points.py <输入图片> <输出 js> [列数] [预览图]
 
-背景剔除用「从边界泛洪」：只有和画面边缘连通的近白像素才算背景，
-人物身上的白色（衣服、眼镜反光）被线稿隔开，不会被误删。
+两种输入都支持：
+    - 白底 / 纯色底原图：背景剔除用「从边界泛洪」，只有和画面边缘连通的近白像素才算背景，
+      人物身上的白色（衣服、眼镜反光）被线稿隔开，不会被误删。
+    - 已经抠好的透明底 PNG：检测到透明通道后直接用 alpha 当蒙版，不做泛洪。
+      注意透明区转成 RGB 后通常是纯黑，和黑色线稿连在一起，泛洪会把线稿一起删掉，
+      所以这条路线必须走 alpha。
 """
 import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy import ndimage
+
+try:
+    from scipy import ndimage
+except ImportError:      # 只有白底原图那条路线需要 scipy，透明底图路线用不到
+    ndimage = None
 
 
 def build(src, cols):
-    im = Image.open(src).convert('RGB')
+    raw = Image.open(src)
+    im = raw.convert('RGB')
     w, h = im.size
     a = np.asarray(im).astype(np.float32)
 
-    # 背景基准色取四边，纸纹有轻微起伏，容差给宽一点。
-    rim = np.concatenate([a[:6].reshape(-1, 3), a[-6:].reshape(-1, 3),
-                          a[:, :6].reshape(-1, 3), a[:, -6:].reshape(-1, 3)])
-    bg = rim.mean(0)
-    near = np.sqrt(((a - bg) ** 2).sum(-1)) < 26
+    # 带透明通道且确实有透明区域：直接用 alpha 当前景蒙版。
+    fg = None
+    if raw.mode in ('RGBA', 'LA', 'PA') or 'transparency' in raw.info:
+        alpha = np.asarray(raw.convert('RGBA'))[..., 3]
+        if (alpha < 250).any():
+            fg = alpha > 8
+            print('检测到透明通道，改用 alpha 作为前景蒙版（不做泛洪抠图）。')
 
-    lab, _ = ndimage.label(near)
-    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
-    fg = ~np.isin(lab, list(border))
+    if fg is None:
+        if ndimage is None:
+            raise SystemExit('白底原图这条路线需要 scipy：pip install scipy')
+        # 背景基准色取四边，纸纹有轻微起伏，容差给宽一点。
+        rim = np.concatenate([a[:6].reshape(-1, 3), a[-6:].reshape(-1, 3),
+                              a[:, :6].reshape(-1, 3), a[:, -6:].reshape(-1, 3)])
+        bg = rim.mean(0)
+        near = np.sqrt(((a - bg) ** 2).sum(-1)) < 26
+
+        lab, _ = ndimage.label(near)
+        border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+        fg = ~np.isin(lab, list(border))
 
     rows = round(cols * h / w)
     keep = fg.astype(np.float32)

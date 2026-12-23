@@ -5,6 +5,9 @@
 用法：
     python tools/portrait_image.py <输入图片> <portrait-data.js> <输出 js> [采样列数=150] [最长边=800]
 
+适用「白底 / 纯色底原图」，交给程序自动抠图。手里已经是抠好的透明底 PNG 时，
+改用 tools/portrait_alpha.py，它会保留你已有的精细抠图。
+
 抠图方式和裁切范围与 tools/portrait_points.py 完全一致，所以清晰图层能无缝替换点云。
 采样列数要和生成点云时用的一致（默认 150），脚本会核对裁切结果是否与点云数据吻合。
 """
@@ -52,6 +55,11 @@ def cut(src, cols):
 
 
 def build(src, cols, edge):
+    raw = Image.open(src)
+    if raw.mode in ('RGBA', 'LA', 'PA') or 'transparency' in raw.info:
+        if (np.asarray(raw.convert('RGBA'))[..., 3] < 250).any():
+            raise SystemExit('这张图已经带透明通道了。改用 tools/portrait_alpha.py，'
+                             '它会直接沿用你已有的抠图，不再做泛洪。')
     im, fg, box, aspect, cw = cut(src, cols)
     alpha = Image.fromarray((fg * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
     out = im.convert('RGBA')
