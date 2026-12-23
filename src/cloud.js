@@ -23,17 +23,35 @@
 
   const publicUrl = (path) => base + '/storage/v1/object/public/' + bucket + '/' + path;
 
-  async function fail(res, what) {
-    let detail = '';
-    try { detail = (await res.text()).slice(0, 160); } catch (e) { /* 读不到正文就算了 */ }
-    throw new Error(what + '（HTTP ' + res.status + '）' + detail);
+  const pause = (i) => new Promise(resolve => setTimeout(resolve, 700 * (i + 1)));
+
+  /* 网络抖动或服务端临时错误时最多试三次。
+   * duplicated 为真时，「路径已存在」也算成功：上一次其实成功了，只是回应丢了。 */
+  async function retry(what, run, duplicated) {
+    let last;
+    for (let i = 0; i < 3; i++) {
+      let res;
+      try {
+        res = await run();
+      } catch (err) {
+        last = err;
+        if (i < 2) { await pause(i); continue; }
+        throw err;
+      }
+      if (res.ok) return res;
+      const text = await res.text();
+      if (duplicated && /already exists|duplicate key/i.test(text)) return null;
+      last = new Error(what + '（HTTP ' + res.status + '）' + text.slice(0, 160));
+      if (i < 2 && (res.status >= 500 || res.status === 429)) { await pause(i); continue; }
+      throw last;
+    }
+    throw last;
   }
 
   /** 读出这棵树上已有的照片，按上传时间从早到晚。 */
   async function list() {
-    const res = await fetch(base + '/rest/v1/' + table +
-      '?select=path,caption,created_at&order=created_at.asc&limit=100', { headers: headers() });
-    if (!res.ok) await fail(res, '读取云端照片失败');
+    const res = await retry('读取云端照片失败', () => fetch(base + '/rest/v1/' + table +
+      '?select=path,caption,created_at&order=created_at.asc&limit=100', { headers: headers() }));
     return res.json();
   }
 
@@ -41,18 +59,16 @@
   async function publish(file, caption) {
     const blob = await shrink(file);
     const path = cfg.tree + '/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
-    let res = await fetch(base + '/storage/v1/object/' + bucket + '/' + path, {
+    await retry('上传图片失败', () => fetch(base + '/storage/v1/object/' + bucket + '/' + path, {
       method: 'POST',
       headers: headers({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
       body: blob,
-    });
-    if (!res.ok) await fail(res, '上传图片失败');
-    res = await fetch(base + '/rest/v1/' + table, {
+    }), true);
+    await retry('登记照片失败', () => fetch(base + '/rest/v1/' + table, {
       method: 'POST',
       headers: headers({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
       body: JSON.stringify({ tree: cfg.tree, path, caption: String(caption || '').slice(0, 40) }),
-    });
-    if (!res.ok) await fail(res, '登记照片失败');
+    }), true);
     return { path, src: publicUrl(path), caption };
   }
 
