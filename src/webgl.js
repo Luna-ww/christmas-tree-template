@@ -12,7 +12,7 @@ const gl = canvas.getContext('webgl2', {
   preserveDrawingBuffer: false
 });
 if (!gl) throw new Error("需要启用 WebGL 2");
-const HDR = Boolean(gl.getExtension('EXT_color_buffer_float'));
+let HDR = Boolean(gl.getExtension('EXT_color_buffer_float'));
 const unit = gl.createVertexArray();
 const programs = [];
 // 链接后查找实际生效的 uniform，后续由 stage.js 统一赋值。
@@ -92,20 +92,26 @@ function upload(tex, img) {
 
 // 优先使用半浮点以保留亮部层次，设备不支持时回退到 8 位。
 function target(w, h) {
-  let tex = texture();
-  gl.texImage2D(gl.TEXTURE_2D, 0, HDR ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, HDR ? gl.HALF_FLOAT : gl
-    .UNSIGNED_BYTE, null);
-  const fb = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error(
-    'Framebuffer error');
-  return {
-    fb,
-    tex,
-    w,
-    h
-  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let tex = texture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, HDR ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, HDR ? gl.HALF_FLOAT : gl
+      .UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) return {
+      fb,
+      tex,
+      w,
+      h
+    };
+    // 有的设备声明支持半浮点却建不出画布，删掉重来并退回 8 位。
+    gl.deleteFramebuffer(fb);
+    gl.deleteTexture(tex);
+    if (!HDR) break;
+    HDR = false;
+  }
+  throw new Error('Framebuffer error');
 }
 let W = 0,
   H = 0,

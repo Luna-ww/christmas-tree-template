@@ -14,8 +14,11 @@
 <body>
   <main id="player">
     <div id="frame">
-      <!-- 本地视频只作底层。前景和倒影在透明画布上独立运行。 -->
-      <video id="plate" muted playsinline preload="auto" aria-hidden="true"
+      <!-- 本地视频只作底层。前景和倒影在透明画布上独立运行。
+           webkit / x5 两组属性是给微信等内置浏览器看的：没有它们，视频会被接管成全屏播放器。 -->
+      <video id="plate" muted playsinline webkit-playsinline x5-playsinline="true"
+             x5-video-player-type="h5-page" x5-video-player-fullscreen="false"
+             preload="auto" aria-hidden="true"
              data-wide="assets/wide.mp4" data-tall="assets/tall.mp4"></video>
       <canvas id="tree" aria-label="一颗星落向湖面，带起旋转的金色与冰蓝色粒子，在空中长成圣诞树。"></canvas>
       <p id="notice" role="status">正在点亮星光…</p>
@@ -51,10 +54,20 @@
   <noscript>请在启用 JavaScript 的浏览器中打开。</noscript>
   <script>
     // 先注册异常提示，以免显卡不支持 WebGL 2 时只剩空白。
-    window.addEventListener('error', () => {
+    let fatal = false;
+    window.addEventListener('error', e => {
       const note = document.getElementById('notice');
+      window.__treeFatal = true;   // 初始化失败：后面的脚本不要再把这条提示收起来
+      if (/WebGL 2/.test(String(e && e.message))) {
+        // 后面的脚本会跟着报错，先记下来，别让它们把这条提示盖掉。
+        fatal = true;
+        note.textContent = '这个浏览器画不出圣诞树（缺少 WebGL 2）。请换用 Chrome、Safari 或夸克打开；在微信里点右上角「⋯」选择「在浏览器打开」。';
+      } else if (!fatal) {
+        note.textContent = '无法绘制粒子。请启用浏览器图形加速，并检查源码是否解压完整。';
+      } else {
+        return;
+      }
       note.hidden = false;
-      note.textContent = '无法绘制粒子。请启用浏览器图形加速，并检查源码是否解压完整。';
     });
   </script>
   <!-- 顺序对应初始化过程。普通脚本让 file:// 双击预览也可以离线使用。 -->
@@ -78,6 +91,8 @@
   <script src="src/particles.js"></script>
   <script src="src/water.js"></script>
   <script src="src/stage.js"></script>
+  <!-- 网址带 ?debug 时显示运行状态，用来排查打不开的浏览器。 -->
+  <script src="src/debug.js"></script>
   <script src="src/player.js"></script>
 </body>
 </html>
