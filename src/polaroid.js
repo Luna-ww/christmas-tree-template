@@ -76,7 +76,7 @@ function addCard(name, src, when = '', where = '') {
   // 放大后显示完整的日期和地点，卡片上用更短的写法。
   const label = when ? when + (where ? ' · ' + where : '') : name;
   const tag = when ? when.replace(/年|月/g, '.').replace(/日$/, '') + (where ? ' ' + where : '') : name;
-  const card = {name, src, label, ext: mime ? (mime[1] === 'jpeg' ? 'jpg' : mime[1]) : 'jpg',
+  const card = {name, src, label, when, where, ext: mime ? (mime[1] === 'jpeg' ? 'jpg' : mime[1]) : 'jpg',
     tex: texture(), caption: texture(), ready: false, inner: [.07, .2, .93, .93], phase: cards.length * 1.7};
   upload(card.caption, captionTile(tag));
   const box = document.createElement('button');
@@ -202,7 +202,8 @@ function showCard(i) {
   const card = cards[viewing];
   viewerImg.src = card.src;
   viewerImg.alt = card.label;
-  viewerName.textContent = card.label;
+  // 日期和地点分两行写，中间不再用间隔点。
+  viewerName.textContent = card.when ? card.when + (card.where ? '\n' + card.where : '') : card.name;
   viewerSave.href = card.src;
   viewerSave.download = card.name + '.' + card.ext;
   if (saveUrl) { URL.revokeObjectURL(saveUrl); saveUrl = null; }

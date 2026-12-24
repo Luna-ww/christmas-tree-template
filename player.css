@@ -68,8 +68,14 @@ button svg {
   display: block; max-width: min(82vw, 880px); max-height: 68vh; background: #f6f1e6;
   padding: 12px 12px 34px; box-shadow: 0 24px 70px #000c;
 }
-#viewer figcaption { display: flex; align-items: center; gap: 18px; font-size: 14px; letter-spacing: .08em; }
+#viewer figcaption {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; align-self: stretch;
+  font-size: 14px; letter-spacing: .08em;
+}
+/* 日期和地点各占一行；保存按钮固定在右边一行放下，不跟着折行。 */
+#viewerName { white-space: pre-line; min-width: 0; }
 #viewerSave {
+  flex: none; white-space: nowrap;
   color: var(--gold); text-decoration: none; border: 1px solid #f5dda955; border-radius: 18px; padding: 6px 16px;
 }
 #viewerSave:hover { background: #f5dda91c; }
@@ -79,4 +85,6 @@ button svg {
   #skip, #hints button { height: 34px; padding: 0 16px; font-size: 12px; }
   #tip { font-size: 11px; }
   #skip, #hints { bottom: max(14px, env(safe-area-inset-bottom)); }
+  #viewer figcaption { gap: 12px; font-size: 13px; }
+  #viewerSave { padding: 5px 12px; }
 }
